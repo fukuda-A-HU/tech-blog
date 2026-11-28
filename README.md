@@ -1,6 +1,10 @@
-# tech-blog
+# blog
 
-Zenn と Qiita の記事をこのリポジトリで一元管理する。
+Zenn・Qiita・note の記事をこのリポジトリで一元管理する。
+
+- `articles/`, `books/`: Zenn
+- `public/`: Qiita
+- `note/`: note（自動配信の対象外。原稿の置き場）
 
 ## デプロイの仕組み（main にマージすると自動配信）
 
@@ -10,7 +14,7 @@ Zenn と Qiita の記事をこのリポジトリで一元管理する。
 | Zenn | `articles/`, `books/` | Zenn の GitHub リポジトリ連携（Zenn Connect）。zenn.dev 側が main の内容を自動で取り込む |
 
 - Qiita 側はリポジトリの Secrets に `QIITA_TOKEN` を設定済み。
-- Zenn 側は [zenn.dev のデプロイ管理](https://zenn.dev/dashboard/deploys) でこのリポジトリ（`fukuda-A-HU/tech-blog`）を対象ブランチ `main` で連携済み。GitHub Actions は使わない（Zenn に push する API は存在しない）。
+- Zenn 側は [zenn.dev のデプロイ管理](https://zenn.dev/dashboard/deploys) でこのリポジトリ（`fukuda-A-HU/blog`）を対象ブランチ `main` で連携済み。GitHub Actions は使わない（Zenn に push する API は存在しない）。
 - どちらも「公開」されるのは frontmatter で公開フラグが立っている記事のみ。
   - Zenn: `published: true`
   - Qiita: `private: false`（`ignorePublish: true` の記事は同期対象外）
