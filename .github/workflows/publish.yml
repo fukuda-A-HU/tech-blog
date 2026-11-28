@@ -18,11 +18,26 @@ concurrency:
 jobs:
   publish_articles:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # 変換ロジックのテスト。落ちたら投稿しない。
+      - run: npm test
+      # articles/ (Zenn) のうち `qiita: true` の記事から public/<slug>.md (Qiita 用) を生成・更新する。
+      # エラー (手書き記事との衝突など) があれば非 0 で終了し、以降の publish は実行されない。
+      - name: Generate Qiita articles from Zenn articles
+        run: node scripts/zenn-to-qiita.mjs
+      # `qiita publish --all` で public/ 配下のうち「id が未設定、または Qiita 上の内容と差分がある」記事を投稿し、
+      # そのあと public/*.md の差分 (生成物 + 書き戻された id / updated_at) を自分で commit & push する。
+      # 生成物の commit もここで一緒に行われるため、別途 git commit/push のステップは不要。
+      # GITHUB_TOKEN による push は workflow を再実行しないので、ループしない。
       - uses: increments/qiita-cli/actions/publish@v1
         with:
           qiita-token: ${{ secrets.QIITA_TOKEN }}
