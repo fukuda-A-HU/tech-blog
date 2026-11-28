@@ -1,5 +1,5 @@
 {
-  "name": "tech-blog",
+  "name": "blog",
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
@@ -8,15 +8,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/fukuda-A-HU/tech-blog.git"
+    "url": "git+https://github.com/fukuda-A-HU/blog.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/fukuda-A-HU/tech-blog/issues"
+    "url": "https://github.com/fukuda-A-HU/blog/issues"
   },
-  "homepage": "https://github.com/fukuda-A-HU/tech-blog#readme",
+  "homepage": "https://github.com/fukuda-A-HU/blog#readme",
   "dependencies": {
     "qiita": "^1.2.0",
     "zenn-cli": "^0.1.159"
