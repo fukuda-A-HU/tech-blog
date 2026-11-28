@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test \"scripts/**/*.test.mjs\"",
+    "qiita:generate": "node scripts/zenn-to-qiita.mjs"
   },
   "repository": {
     "type": "git",
@@ -22,6 +23,7 @@
     "zenn-cli": "^0.1.159"
   },
   "devDependencies": {
-    "@qiita/qiita-cli": "^1.6.2"
+    "@qiita/qiita-cli": "^1.6.2",
+    "yaml": "^2.9.1"
   }
 }

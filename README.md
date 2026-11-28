@@ -23,6 +23,74 @@ Zenn・Qiita・note の記事をこのリポジトリで一元管理する。
   - Zenn: `published: true`
   - Qiita: `private: false`（`ignorePublish: true` の記事は同期対象外）
 
+## Zenn をマスターに Qiita へ同時投稿する
+
+`articles/<slug>.md`（Zenn）を唯一のマスターにして、Qiita 用の記事 `public/<slug>.md` を GitHub Actions で自動生成・投稿できる。同じ内容を 2 か所で書き直す必要がない。
+
+### 使い方
+
+1. Zenn 記事の frontmatter に `qiita: true` を追加する（例は `Template/Zenn-Qiita.md`）。
+2. `published: true` にして main へマージする。
+3. Actions（`.github/workflows/publish.yml`）が `scripts/zenn-to-qiita.mjs` で `public/<slug>.md` を生成し、`qiita-cli` の publish アクションが Qiita へ投稿する。投稿時に Qiita から返ってきた `id` は publish アクションが `public/<slug>.md` へ書き戻して main に commit する。
+
+```yaml
+---
+title: "記事タイトル"
+emoji: "✨"
+type: "tech"
+topics: ["Unity", "VRChat"] # Qiita のタグになる（最大 5 個。超えた分は切り捨て）
+published: true
+qiita: true # これを付けた記事だけ Qiita にも出す
+---
+```
+
+### 公開条件
+
+| Zenn の `published` | Qiita 側の frontmatter | Qiita への投稿 |
+| --- | --- | --- |
+| `true` | `private: false` / `ignorePublish: false` | 公開される |
+| `false`（または未指定） | `private: true` / `ignorePublish: true` | 投稿されない（ファイルだけ生成される） |
+
+- `qiita: true` が無い記事は一切処理されない。
+- `qiita: true` を後から外しても、既存の `public/<slug>.md` も Qiita 上の記事も削除されない（何もしないだけ）。Qiita 側の記事は Qiita の画面から手動で削除する。
+- 一度公開した記事を `published: false` に戻しても、Qiita 上の記事は非公開にならない（以後の更新が投稿されなくなるだけ）。
+
+### 注意
+
+- `public/<slug>.md` は自動生成ファイル。先頭に「自動生成されています」というコメントが入る。**直接編集しない**（次回の生成で上書きされる）。
+- `id` / `updated_at` / `organization_url_name` / `slide` は既存の `public/<slug>.md` から引き継ぐ。
+- 同じ slug でマーカーの無い手書きの `public/<slug>.md` がある場合は、上書きせずエラーで止まる。
+- 既存の手書き Qiita 記事（`public/` 配下の 14 本）はこの仕組みの対象外。触らない。
+
+### 変換される記法
+
+コードフェンス（` ``` ` / `~~~`）の内側は変換しない。
+
+| Zenn | Qiita |
+| --- | --- |
+| `:::message` / `:::message alert` | `:::note info` / `:::note warn` |
+| `:::details タイトル` … `:::` | `<details><summary>タイトル</summary>` … `</details>` |
+| `@[card](URL)` / `@[github](URL)` / `@[tweet](URL)` など URL を持つ埋め込み | URL だけの行 |
+| `@[youtube](ID)` | `https://www.youtube.com/watch?v=ID` |
+| `![alt](/images/x.png)` | `![alt](https://raw.githubusercontent.com/<owner>/<repo>/main/images/x.png)` |
+| `![alt](URL =250x)` / `=x250` / `=250x100` | `<img src="…" alt="alt" width="250">` |
+| ` ```diff js ` | ` ```diff_js ` |
+| `$$` で囲んだ数式ブロック | ` ```math ` ブロック |
+
+- `<owner>/<repo>` は環境変数 `GITHUB_REPOSITORY`、無ければ `fukuda-A-HU/blog`。
+- 変換できない Zenn 独自記法は警告（標準エラー）を出して、そのまま残す。
+
+### ローカルで確認する
+
+```bash
+npm ci
+npm test                                # 変換ロジックのテスト
+npm run qiita:generate -- --dry-run     # 書き込まずに、生成・更新予定のファイルだけ表示
+npm run qiita:generate                  # public/<slug>.md を実際に生成（Qiita へは投稿しない）
+```
+
+`--dry-run` の最後に「生成 N / 更新 N / 変更なし N / スキップ N」が表示される。
+
 ## 記事作成フロー
 
 作業ブランチで記事を書き、main への PR をマージすると上記の仕組みで自動配信される。
