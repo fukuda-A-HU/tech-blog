@@ -15,6 +15,10 @@ Zenn・Qiita・note の記事をこのリポジトリで一元管理する。
 
 - Qiita 側はリポジトリの Secrets に `QIITA_TOKEN` を設定済み。
 - Zenn 側は [zenn.dev のデプロイ管理](https://zenn.dev/dashboard/deploys) でこのリポジトリ（`fukuda-A-HU/blog`）を対象ブランチ `main` で連携済み。GitHub Actions は使わない（Zenn に push する API は存在しない）。
+- Zenn のデプロイが「リポジトリの参照でエラー」「アクセストークンが発行できませんでした」で中断する場合は、連携が切れている。次の手順で再連携する。
+  1. zenn.dev のデプロイ管理で連携を解除する。
+  2. GitHub の [Installed GitHub Apps](https://github.com/settings/installations) で Zenn Connect を Uninstall する（残っていると Zenn 側が連携を認識しない）。
+  3. デプロイ管理の「リポジトリを連携する」から、`fukuda-A-HU/blog` を対象ブランチ `main` で連携し直す。
 - どちらも「公開」されるのは frontmatter で公開フラグが立っている記事のみ。
   - Zenn: `published: true`
   - Qiita: `private: false`（`ignorePublish: true` の記事は同期対象外）
