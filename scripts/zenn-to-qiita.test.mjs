@@ -56,6 +56,47 @@ describe("frontmatter 変換", () => {
     }
   });
 
+  test("published: false + qiita_private: true は private: true / ignorePublish: false (限定共有として同期)", () => {
+    const fm = convertFrontmatter({ title: "T", topics: ["a"], published: false, qiita_private: true });
+    assert.equal(fm.private, true);
+    assert.equal(fm.ignorePublish, false);
+    // published 未指定でも同じ
+    const noPublished = convertFrontmatter({ title: "T", topics: ["a"], qiita_private: true });
+    assert.equal(noPublished.private, true);
+    assert.equal(noPublished.ignorePublish, false);
+  });
+
+  test("published: true + qiita_private: true は従来どおり private: false / ignorePublish: false (qiita_private は無視)", () => {
+    const fm = convertFrontmatter({ title: "T", topics: ["a"], published: true, qiita_private: true });
+    assert.equal(fm.private, false);
+    assert.equal(fm.ignorePublish, false);
+  });
+
+  test("qiita_private が無い / false / 文字列 \"true\" などは従来どおり ignorePublish: true", () => {
+    for (const qiita_private of [undefined, false, "true", "yes", 1, null]) {
+      const fm = convertFrontmatter({ title: "T", topics: ["a"], published: false, qiita_private });
+      assert.equal(fm.private, true, `qiita_private: ${String(qiita_private)}`);
+      assert.equal(fm.ignorePublish, true, `qiita_private: ${String(qiita_private)}`);
+    }
+  });
+
+  test("qiita_private: true で topics が空ならエラー (publish --all 全体を壊さないため)", () => {
+    assert.throws(
+      () => convertFrontmatter({ title: "T", published: false, qiita_private: true }),
+      /qiita_private: true.*topics/,
+    );
+    assert.throws(
+      () => convertFrontmatter({ title: "T", topics: [], qiita_private: true }),
+      /topics/,
+    );
+  });
+
+  test("qiita_private が true 以外なら topics が空でもエラーにならない (従来どおり)", () => {
+    for (const qiita_private of [undefined, false, "true"]) {
+      assert.doesNotThrow(() => convertFrontmatter({ title: "T", published: false, qiita_private }));
+    }
+  });
+
   test("topics は先頭 5 個に切り詰め、警告を出す", () => {
     const { warnings, warn } = collect();
     const fm = convertFrontmatter(
@@ -265,6 +306,48 @@ describe("1 記事の生成 (buildQiitaArticle)", () => {
     assert.equal(data.ignorePublish, true);
   });
 
+  test("qiita: true + published: false + qiita_private: true は private: true / ignorePublish: false で、qiita_private キーは出力しない", () => {
+    const r = buildQiitaArticle({
+      slug: "s",
+      zennText: zennArticle({ published: false, extra: "qiita_private: true\n" }),
+      repo: REPO,
+    });
+    assert.equal(r.status, "generated");
+    const { data } = splitFrontmatter(r.content);
+    assert.equal(data.private, true);
+    assert.equal(data.ignorePublish, false);
+    assert.ok(!("qiita_private" in data));
+  });
+
+  test("qiita: true + published: true + qiita_private: true は公開 (private: false)", () => {
+    const r = buildQiitaArticle({
+      slug: "s",
+      zennText: zennArticle({ published: true, extra: "qiita_private: true\n" }),
+      repo: REPO,
+    });
+    const { data } = splitFrontmatter(r.content);
+    assert.equal(data.private, false);
+    assert.equal(data.ignorePublish, false);
+  });
+
+  test("qiita_private: false / 文字列 \"true\" の下書きは従来どおり ignorePublish: true", () => {
+    for (const value of ["false", '"true"']) {
+      const r = buildQiitaArticle({
+        slug: "s",
+        zennText: zennArticle({ published: false, extra: `qiita_private: ${value}\n` }),
+        repo: REPO,
+      });
+      const { data } = splitFrontmatter(r.content);
+      assert.equal(data.private, true, `qiita_private: ${value}`);
+      assert.equal(data.ignorePublish, true, `qiita_private: ${value}`);
+    }
+  });
+
+  test("qiita: true が無ければ qiita_private: true でも対象外 (null)", () => {
+    const text = "---\ntitle: x\ntopics: [a]\npublished: false\nqiita_private: true\n---\n\nbody\n";
+    assert.equal(buildQiitaArticle({ slug: "s", zennText: text }), null);
+  });
+
   test("生成した frontmatter は qiita-cli の書式 (リスト形式の tags 等) になる", () => {
     const r = buildQiitaArticle({ slug: "s", zennText: zennArticle(), repo: REPO });
     assert.match(r.content, /^---\ntitle: テスト記事\ntags:\n  - Unity\n  - VRChat\n  - C#\nprivate: false\nupdated_at: ''\nid: null\n/);
@@ -459,6 +542,55 @@ describe("全記事の処理 (generateAll)", () => {
       assert.equal(r.updated, 1);
       assert.match(t.read("a.md"), /id: abcdef0123456789abcd/);
       assert.match(t.read("a.md"), /更新後の本文です。/);
+    } finally {
+      fs.rmSync(t.root, { recursive: true, force: true });
+    }
+  });
+
+  test("既存 public (id あり) の記事に qiita_private: true を足すと id / updated_at は保持され ignorePublish だけ false になる", () => {
+    const t = setup({ "a.md": zennArticle({ published: false }) });
+    try {
+      t.run();
+      assert.match(t.read("a.md"), /ignorePublish: true/);
+      // qiita-cli が書き戻した状態を模す
+      fs.writeFileSync(
+        path.join(t.root, "public", "a.md"),
+        t
+          .read("a.md")
+          .replace("id: null", "id: 9a8aba783d4a5ee7b2d4")
+          .replace("updated_at: ''", "updated_at: 2026-03-04T05:06:07+09:00"),
+      );
+      fs.writeFileSync(
+        path.join(t.root, "articles", "a.md"),
+        zennArticle({ published: false, extra: "qiita_private: true\n" }),
+      );
+      const r = t.run();
+      assert.equal(r.updated, 1);
+      assert.equal(r.errors.length, 0);
+      const { data } = splitFrontmatter(t.read("a.md"));
+      assert.equal(data.id, "9a8aba783d4a5ee7b2d4");
+      assert.equal(data.updated_at, "2026-03-04T05:06:07+09:00");
+      assert.equal(data.private, true);
+      assert.equal(data.ignorePublish, false);
+
+      // 2 回目は変更なし
+      const r2 = t.run();
+      assert.deepEqual([r2.generated, r2.updated, r2.unchanged], [0, 0, 1]);
+    } finally {
+      fs.rmSync(t.root, { recursive: true, force: true });
+    }
+  });
+
+  test("qiita_private: true で topics が空の記事は errors に入り、他の記事は処理される", () => {
+    const noTopics = "---\ntitle: x\ntopics: []\npublished: false\nqiita: true\nqiita_private: true\n---\n\nbody\n";
+    const t = setup({ "a.md": noTopics, "c.md": zennArticle() });
+    try {
+      const r = t.run();
+      assert.equal(r.errors.length, 1);
+      assert.equal(r.errors[0].slug, "a");
+      assert.match(r.errors[0].message, /qiita_private: true/);
+      assert.ok(!t.exists("a.md"));
+      assert.ok(t.exists("c.md"));
     } finally {
       fs.rmSync(t.root, { recursive: true, force: true });
     }

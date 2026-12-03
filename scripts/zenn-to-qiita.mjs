@@ -74,9 +74,14 @@ export function convertFrontmatter(zenn, existing = null, { warn = defaultWarn, 
   }
 
   const published = zenn.published === true;
-  if (published && topics.length === 0) {
+  // Zenn は下書きのまま Qiita へ限定共有 (private) で投稿・更新したいときの任意キー。
+  // `qiita: true` の記事だけがここに来る (buildQiitaArticle が先に絞る)。published: true のときは無視される
+  const qiitaPrivate = !published && zenn.qiita_private === true;
+  if ((published || qiitaPrivate) && topics.length === 0) {
     // qiita-cli は tags が 0 個だと publish --all 全体を失敗させるため、先に止める
-    throw new Error(`${label}published: true の記事には topics が 1 つ以上必要です (Qiita のタグ)`);
+    throw new Error(
+      `${label}published: true または qiita_private: true の記事には topics が 1 つ以上必要です (Qiita のタグ)`,
+    );
   }
 
   const ex = existing ?? {};
@@ -91,8 +96,9 @@ export function convertFrontmatter(zenn, existing = null, { warn = defaultWarn, 
     id: asStringOrNull(pick("id", null)),
     organization_url_name: asStringOrNull(pick("organization_url_name", null)),
     slide: pick("slide", false) === true,
-    // 未公開の Zenn 記事は Qiita に投稿させない (qiita-cli は ignorePublish: true を除外する)
-    ignorePublish: !published,
+    // 未公開の Zenn 記事は Qiita に投稿させない (qiita-cli は ignorePublish: true を除外する)。
+    // ただし qiita_private: true なら private: true のまま限定共有として投稿・更新させる
+    ignorePublish: !published && !qiitaPrivate,
   };
   // qiita-cli が書き戻すキャンペーン関連キーは、あれば保持する (差分を作らないため)
   if (ex.posting_campaign_uuid !== undefined) {

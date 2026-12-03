@@ -50,7 +50,10 @@ qiita: true # これを付けた記事だけ Qiita にも出す
 | --- | --- | --- |
 | `true` | `private: false` / `ignorePublish: false` | 公開される |
 | `false`（または未指定） | `private: true` / `ignorePublish: true` | 投稿されない（ファイルだけ生成される） |
+| `false`（または未指定）+ `qiita_private: true` | `private: true` / `ignorePublish: false` | 限定共有（private）で投稿・更新される |
 
+- Zenn は下書き（`published: false`）のまま Qiita に限定共有で投稿・更新したいときは、Zenn 側の frontmatter に `qiita_private: true` を足す。限定共有は URL を知っている人だけが見られ、公開一覧や下書き一覧には出ない。`published: true` にすると `qiita_private` は無視されて公開になる。`true` 以外（`false` や文字列 `"true"`）は付けていないのと同じ扱い。
+- `qiita_private: true` の記事も、`published: true` のときと同じく `topics` が 1 つ以上必要（0 個だと qiita-cli の publish が全体で失敗するため、生成時にエラーで止める）。
 - `qiita: true` が無い記事は一切処理されない。
 - `qiita: true` を後から外しても、既存の `public/<slug>.md` も Qiita 上の記事も削除されない（何もしないだけ）。Qiita 側の記事は Qiita の画面から手動で削除する。
 - 一度公開した記事を `published: false` に戻しても、Qiita 上の記事は非公開にならない（以後の更新が投稿されなくなるだけ）。
