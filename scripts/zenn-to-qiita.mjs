@@ -53,8 +53,27 @@ export function isGeneratedFile(text) {
 }
 
 /**
+ * topics を、既存タグ (Qiita が正規化して書き戻した綴り) の大文字小文字に揃える。
+ * Qiita は同じ綴りの既存タグがあるとその大文字小文字に正規化する (例: `VCC` -> `Vcc`)。
+ * topics の綴りのまま再生成すると、毎回「差分あり」として再投稿 -> 書き戻しが繰り返されるため、
+ * `toLowerCase()` が一致する既存タグがあればその綴りを採る。順序・個数は topics に従い、
+ * 一致しない topic はそのまま。existingTags が配列でない・文字列以外の要素は無視する。
+ */
+function adoptExistingTagCase(topics, existingTags) {
+  if (!Array.isArray(existingTags)) return topics;
+  const byLower = new Map();
+  for (const tag of existingTags) {
+    if (typeof tag !== "string") continue;
+    const lower = tag.toLowerCase();
+    if (!byLower.has(lower)) byLower.set(lower, tag);
+  }
+  return topics.map((t) => byLower.get(t.toLowerCase()) ?? t);
+}
+
+/**
  * Zenn の frontmatter から Qiita (qiita-cli 形式) の frontmatter を作る。
  * existing が与えられたら、id / updated_at / organization_url_name / slide を引き継ぐ。
+ * tags は、既存タグと大文字小文字だけが違う topic について既存の綴りを採用する (Qiita の正規化に合わせる)。
  */
 export function convertFrontmatter(zenn, existing = null, { warn = defaultWarn, slug = "" } = {}) {
   const label = slug ? `${slug}: ` : "";
@@ -90,7 +109,7 @@ export function convertFrontmatter(zenn, existing = null, { warn = defaultWarn, 
 
   const fm = {
     title,
-    tags: topics,
+    tags: adoptExistingTagCase(topics, ex.tags),
     private: !published,
     updated_at: asStringOrNull(pick("updated_at", "")) ?? "",
     id: asStringOrNull(pick("id", null)),

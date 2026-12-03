@@ -133,6 +133,68 @@ describe("frontmatter 変換", () => {
     assert.equal(fm.organization_url_name, "my-org");
     assert.equal(fm.slide, true);
   });
+
+  test("tags は、大文字小文字だけが違う既存タグがあればその綴りを採用する (Qiita の正規化に合わせる)", () => {
+    const fm = convertFrontmatter(
+      { title: "T", topics: ["Unity", "VCC"], published: true },
+      { tags: ["Unity", "Vcc"] },
+    );
+    assert.deepEqual(fm.tags, ["Unity", "Vcc"]);
+  });
+
+  test("既存タグに無い topic は topics の綴りのまま。既存だけにあるタグは足さない", () => {
+    const fm = convertFrontmatter(
+      { title: "T", topics: ["Unity", "VCC"], published: true },
+      { tags: ["Unity"] },
+    );
+    assert.deepEqual(fm.tags, ["Unity", "VCC"]);
+
+    // 順序・個数は topics に従う (既存の並び順や、topics に無い既存タグは引き継がない)
+    const reordered = convertFrontmatter(
+      { title: "T", topics: ["vcc", "Unity"], published: true },
+      { tags: ["Unity", "Vcc", "Extra"] },
+    );
+    assert.deepEqual(reordered.tags, ["Vcc", "Unity"]);
+  });
+
+  test("既存タグの大文字小文字の寄せは、切り詰めたあとの topics に対して行う", () => {
+    const { warnings, warn } = collect();
+    const fm = convertFrontmatter(
+      { title: "T", topics: ["a", "VCC", "c", "d", "e", "f"], published: true },
+      { tags: ["A", "Vcc", "F"] },
+      { warn },
+    );
+    assert.deepEqual(fm.tags, ["A", "Vcc", "c", "d", "e"]);
+    assert.equal(warnings.length, 1);
+  });
+
+  test("existing が null / tags 無しなら topics の綴りのまま (従来どおり)", () => {
+    assert.deepEqual(
+      convertFrontmatter({ title: "T", topics: ["Unity", "VCC"], published: true }, null).tags,
+      ["Unity", "VCC"],
+    );
+    assert.deepEqual(
+      convertFrontmatter({ title: "T", topics: ["Unity", "VCC"], published: true }).tags,
+      ["Unity", "VCC"],
+    );
+    assert.deepEqual(
+      convertFrontmatter({ title: "T", topics: ["Unity", "VCC"], published: true }, { id: "x" }).tags,
+      ["Unity", "VCC"],
+    );
+  });
+
+  test("existing.tags が配列でない / 文字列以外を含んでいても落ちず、使える要素だけで寄せる", () => {
+    const zenn = { title: "T", topics: ["Unity", "VCC"], published: true };
+    for (const tags of ["Vcc", null, 123, { 0: "Vcc" }, true]) {
+      const fm = convertFrontmatter(zenn, { tags });
+      assert.deepEqual(fm.tags, ["Unity", "VCC"], `tags: ${JSON.stringify(tags)}`);
+    }
+    // 数値 / null / オブジェクト混じりの配列でも、文字列の要素だけが対象
+    const mixed = convertFrontmatter(zenn, { tags: [1, null, { a: 1 }, "Vcc", undefined] });
+    assert.deepEqual(mixed.tags, ["Unity", "Vcc"]);
+    const allInvalid = convertFrontmatter(zenn, { tags: [1, 2, null] });
+    assert.deepEqual(allInvalid.tags, ["Unity", "VCC"]);
+  });
 });
 
 describe("frontmatter 出力 (stringifyFrontmatter)", () => {
@@ -652,6 +714,46 @@ describe("全記事の処理 (generateAll)", () => {
       const r2 = t.run();
       assert.equal(r2.updated, 1);
       assert.match(t.read("a.md"), /^updated_at: '2026-11-28T11:53:31\+09:00'$/m);
+      const r3 = t.run();
+      assert.deepEqual([r3.generated, r3.updated, r3.unchanged], [0, 0, 1]);
+    } finally {
+      fs.rmSync(t.root, { recursive: true, force: true });
+    }
+  });
+
+  test("Qiita が正規化したタグの綴り (Vcc) が public に残っていれば、Zenn 側が VCC のままでも再生成は unchanged で tags も変わらない", () => {
+    const zennText = zennArticle().replace('topics: ["Unity", "VRChat", "C#"]', 'topics: ["Unity", "VCC"]');
+    const t = setup({ "a.md": zennText });
+    try {
+      t.run();
+      assert.match(t.read("a.md"), /^ {2}- VCC$/m);
+      // qiita-cli が Qiita の正規化結果 (VCC -> Vcc) を書き戻した状態を模す
+      fs.writeFileSync(
+        path.join(t.root, "public", "a.md"),
+        t
+          .read("a.md")
+          .replace("  - VCC\n", "  - Vcc\n")
+          .replace("id: null", "id: 9a8aba783d4a5ee7b2d4")
+          .replace("updated_at: ''", "updated_at: '2026-12-03T23:36:05+09:00'"),
+      );
+      const before = t.read("a.md");
+      assert.match(before, /^ {2}- Vcc$/m);
+      const mtime = fs.statSync(path.join(t.root, "public", "a.md")).mtimeMs;
+
+      const r = t.run();
+      assert.deepEqual([r.generated, r.updated, r.unchanged], [0, 0, 1]);
+      assert.equal(t.read("a.md"), before);
+      assert.equal(fs.statSync(path.join(t.root, "public", "a.md")).mtimeMs, mtime);
+      assert.deepEqual(splitFrontmatter(t.read("a.md")).data.tags, ["Unity", "Vcc"]);
+
+      // 本文を変えて更新しても、tags は Vcc のまま。その後の再生成は unchanged
+      fs.writeFileSync(
+        path.join(t.root, "articles", "a.md"),
+        zennText.replace("本文です。", "更新後の本文です。"),
+      );
+      const r2 = t.run();
+      assert.equal(r2.updated, 1);
+      assert.deepEqual(splitFrontmatter(t.read("a.md")).data.tags, ["Unity", "Vcc"]);
       const r3 = t.run();
       assert.deepEqual([r3.generated, r3.updated, r3.unchanged], [0, 0, 1]);
     } finally {
