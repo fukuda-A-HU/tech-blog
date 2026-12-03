@@ -110,11 +110,19 @@ export function convertFrontmatter(zenn, existing = null, { warn = defaultWarn, 
   return fm;
 }
 
+// YAML 1.1 のタイムスタンプ / 日付に見える文字列。yaml ライブラリ (YAML 1.2 core schema) は
+// これをクォートしないが、qiita-cli (js-yaml) はクォートなしだと Date として読んでしまい、
+// 「updated_at は文字列で入力してください」で publish が失敗する。そのため必ずクォートする。
+const YAML11_TIMESTAMP_RE =
+  /^\d{4}-\d{1,2}-\d{1,2}(?:[Tt ]\d{1,2}:\d{2}:\d{2}(?:\.\d*)?(?:[ \t]*(?:Z|[+-]\d{1,2}(?::\d{2})?))?)?$/;
+
 function yamlScalar(value) {
   if (value === null || value === undefined) return "null";
   if (typeof value === "boolean" || typeof value === "number") return String(value);
   if (value === "") return "''";
-  return YAML.stringify(String(value), { lineWidth: 0 }).trimEnd();
+  const str = String(value);
+  if (YAML11_TIMESTAMP_RE.test(str)) return `'${str.replace(/'/g, "''")}'`;
+  return YAML.stringify(str, { lineWidth: 0 }).trimEnd();
 }
 
 /** qiita-cli の書式に合わせた frontmatter 文字列 (前後の `---` は含まない)。 */

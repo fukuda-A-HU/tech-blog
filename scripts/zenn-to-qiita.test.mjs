@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import YAML from "yaml";
 import {
   buildQiitaArticle,
   convertBody,
@@ -13,6 +14,7 @@ import {
   isGeneratedFile,
   marker,
   splitFrontmatter,
+  stringifyFrontmatter,
 } from "./zenn-to-qiita.mjs";
 
 const REPO = "owner/repo";
@@ -130,6 +132,66 @@ describe("frontmatter 変換", () => {
     assert.equal(fm.updated_at, "2026-01-02T03:04:05+09:00");
     assert.equal(fm.organization_url_name, "my-org");
     assert.equal(fm.slide, true);
+  });
+});
+
+describe("frontmatter 出力 (stringifyFrontmatter)", () => {
+  const baseFm = (overrides = {}) => ({
+    title: "T",
+    tags: ["a"],
+    private: false,
+    updated_at: "",
+    id: null,
+    organization_url_name: null,
+    slide: false,
+    ignorePublish: false,
+    ...overrides,
+  });
+
+  test("ISO 8601 の updated_at はシングルクォートで囲む (qiita-cli が Date と解釈しないように)", () => {
+    const out = stringifyFrontmatter(baseFm({ updated_at: "2026-11-28T11:53:31+09:00" }));
+    assert.match(out, /^updated_at: '2026-11-28T11:53:31\+09:00'$/m);
+    // 出力を YAML 1.1 (timestamp 型あり) で読んでも文字列のまま
+    const parsed = YAML.parse(out, { version: "1.1" });
+    assert.equal(typeof parsed.updated_at, "string");
+    assert.equal(parsed.updated_at, "2026-11-28T11:53:31+09:00");
+  });
+
+  test("updated_at が空文字なら従来どおり ''", () => {
+    assert.match(stringifyFrontmatter(baseFm({ updated_at: "" })), /^updated_at: ''$/m);
+  });
+
+  test("日付形式のタイトルもクォートされる", () => {
+    assert.match(stringifyFrontmatter(baseFm({ title: "2026-11-28" })), /^title: '2026-11-28'$/m);
+  });
+
+  test("日付 / 日時に見える各種の書式をクォートする", () => {
+    for (const value of [
+      "2026-11-28",
+      "2026-1-2",
+      "2026-11-28T11:53:31Z",
+      "2026-11-28t11:53:31.123Z",
+      "2026-11-28 11:53:31",
+      "2026-11-28 11:53:31 +9",
+      "2026-11-28T11:53:31-05:00",
+    ]) {
+      const lines = stringifyFrontmatter(baseFm({ title: value })).split("\n");
+      assert.equal(lines[0], `title: '${value}'`, value);
+    }
+  });
+
+  test("日付に見えない文字列はクォートの有無を変えない", () => {
+    const out = stringifyFrontmatter(
+      baseFm({ title: "2026-11-28 のリリースノート", tags: ["Unity", "初心者", "C#", "2026"], id: "abc123" }),
+    );
+    assert.match(out, /^title: 2026-11-28 のリリースノート$/m);
+    assert.match(out, /^ {2}- Unity$/m);
+    assert.match(out, /^ {2}- 初心者$/m);
+    assert.match(out, /^ {2}- "2026"$/m); // 数値っぽい文字列は従来どおり yaml ライブラリが二重引用符でクォートする
+    assert.match(out, /^id: abc123$/m);
+    const plain = stringifyFrontmatter(baseFm({ title: "テスト記事", tags: ["Unity", "VRChat", "C#"] }));
+    assert.match(plain, /^title: テスト記事$/m);
+    assert.match(plain, /^ {2}- Unity\n {2}- VRChat\n {2}- C#$/m);
   });
 });
 
@@ -368,6 +430,21 @@ describe("1 記事の生成 (buildQiitaArticle)", () => {
     assert.ok(r.content.includes("本文を変えました。"));
   });
 
+  test("既存の updated_at (クォートなしの ISO 8601) を引き継ぐと、出力はクォート付きになる", () => {
+    const first = buildQiitaArticle({ slug: "s", zennText: zennArticle(), repo: REPO });
+    const written = first.content.replace("updated_at: ''", "updated_at: 2026-11-28T11:53:31+09:00");
+    const r = buildQiitaArticle({
+      slug: "s",
+      zennText: zennArticle().replace("本文です。", "変更"),
+      existingText: written,
+      repo: REPO,
+    });
+    assert.match(r.content, /^updated_at: '2026-11-28T11:53:31\+09:00'$/m);
+    // qiita-cli (js-yaml 系 = YAML 1.1 の timestamp 型あり) が読んでも Date にならない
+    const m = r.content.match(/^---\n([\s\S]*?)\n---\n/);
+    assert.equal(typeof YAML.parse(m[1], { version: "1.1" }).updated_at, "string");
+  });
+
   test("id が数値っぽくても文字列のまま引き継ぐ", () => {
     const first = buildQiitaArticle({ slug: "s", zennText: zennArticle(), repo: REPO });
     const written = first.content.replace("id: null", "id: '12345678901234567890'");
@@ -542,6 +619,41 @@ describe("全記事の処理 (generateAll)", () => {
       assert.equal(r.updated, 1);
       assert.match(t.read("a.md"), /id: abcdef0123456789abcd/);
       assert.match(t.read("a.md"), /更新後の本文です。/);
+    } finally {
+      fs.rmSync(t.root, { recursive: true, force: true });
+    }
+  });
+
+  test("既存 public に updated_at: '…' (qiita-cli の書き戻し形式) があっても保持され、再生成は冪等 (2 回目は unchanged)", () => {
+    const t = setup({ "a.md": zennArticle() });
+    try {
+      t.run();
+      // qiita-cli が書き戻した状態を模す (updated_at はシングルクォート付き)
+      fs.writeFileSync(
+        path.join(t.root, "public", "a.md"),
+        t
+          .read("a.md")
+          .replace("id: null", "id: 9a8aba783d4a5ee7b2d4")
+          .replace("updated_at: ''", "updated_at: '2026-11-28T11:53:31+09:00'"),
+      );
+      const before = t.read("a.md");
+      const mtime = fs.statSync(path.join(t.root, "public", "a.md")).mtimeMs;
+
+      const r = t.run();
+      assert.deepEqual([r.generated, r.updated, r.unchanged], [0, 0, 1]);
+      assert.equal(t.read("a.md"), before);
+      assert.equal(fs.statSync(path.join(t.root, "public", "a.md")).mtimeMs, mtime);
+
+      // 本文を変えて更新しても、updated_at はクォート付きのまま。その後の再生成は unchanged
+      fs.writeFileSync(
+        path.join(t.root, "articles", "a.md"),
+        zennArticle().replace("本文です。", "更新後の本文です。"),
+      );
+      const r2 = t.run();
+      assert.equal(r2.updated, 1);
+      assert.match(t.read("a.md"), /^updated_at: '2026-11-28T11:53:31\+09:00'$/m);
+      const r3 = t.run();
+      assert.deepEqual([r3.generated, r3.updated, r3.unchanged], [0, 0, 1]);
     } finally {
       fs.rmSync(t.root, { recursive: true, force: true });
     }
