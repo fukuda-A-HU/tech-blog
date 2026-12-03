@@ -5,6 +5,7 @@ type: "tech" # tech: 技術記事 / idea: アイデア
 topics: ["Unity", "VRChat", "VRM", "VCC", "初心者"]
 published: false # 下書き。公開するときに true にすると Zenn と Qiita の両方で公開される
 qiita: true
+qiita_private: true # 公開前でも Qiita に限定共有(private)で投稿・更新する。published: true にすると公開になる
 ---
 
 どうも、A-kunです。
