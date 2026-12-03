@@ -1,344 +1,241 @@
 ---
-title: "VRChatアバターをVRMに変換する手順と、ハマりどころ全部（Nutachisanで実際にやった）"
+title: "VCCから入れるツールでVRChatアバターをVRMに変換する（初心者向け・画面つき）"
 emoji: "🧍"
 type: "tech" # tech: 技術記事 / idea: アイデア
-topics: ["Unity", "VRChat", "VRM", "UniVRM", "lilToon"]
+topics: ["Unity", "VRChat", "VRM", "VCC", "初心者"]
 published: false # 下書き。公開するときに true にすると Zenn と Qiita の両方で公開される
 qiita: true
 ---
 
 どうも、A-kunです。
 
-VRChat用のアバターをVRMにする作業を、これまで何度かやってきました。そのたびに同じ所でつまずくので、**新規プロジェクトで1体ゼロからやり直して、途中経過をスクリーンショットごと全部残す**ことにしました。
+VRChat用のアバターを、VRMというファイル形式に変換する手順を書きます。使うのは VRChat Creator Companion（以下VCC）と、VCCから追加できる無料ツール「VRM Converter for VRChat」だけです。
 
-以前書いた「VRM Converter for VRChatを使わずにVRMへアバターを変換」の続きにあたる内容です。前編ではModularAvatarのBakeからVRM1.0書き出しまでを書きましたが、マテリアルと揺れものが「半分気合」のまま終わっていました。今回はその気合の部分を、再現できる形にします。
+Unityを使ったことがなくても進められるように、プロジェクトの作成からファイルの確認まで、すべての画面を載せました。新しいプロジェクトを作り、inotuさんのアバター「Nutachisan」を実際に変換して、動くところまで確かめた記録です。この記事だけで最後まで進められます。
 
-## 先に結論
+## 変換するとこうなります
 
-- **UniVRMの「Export」ボタンを押すだけでは、VRChatアバターはまず使える形になりません。** 今回のアバターでは、色が全部抜けて、揺れものも表情も0件でした。
-- 使える形にするために要るのは次の4つです。
-  1. 余計なものを落とす（NDMFのBake、非表示オブジェクトの除去）
-  2. lilToonをMToonに変換する
-  3. PhysBoneをVRMSpringBoneに変換する
-  4. 表情（BlendShapeClip）を作る
-- 4つとも手でやると面倒です。ただ、一度スクリプトにしておくとアバターが変わっても使い回せます。
-- 段階を1つずつ上げながら、書き出した`.vrm`を読み込み直して確認しました。結果は次のとおりです。
+左が変換前のVRChat用アバター、右が変換後のVRMです。
 
-| 段階 | やったこと | メッシュ | マテリアル | SpringBoneグループ | 表情クリップ | 見た目 |
-| --- | --- | --- | --- | --- | --- | --- |
-| s0 | 何もせず書き出し | 9 | 5（glTF標準シェーダー） | 0 | 0 | **灰色** |
-| s1 | Bake＋不要物除去＋MToon変換 | 8 | 4（VRM/MToon） | 0 | 0 | 元にかなり近い |
-| s2 | ＋PhysBone変換 | 8 | 4 | 8 | 0 | 同上 |
-| s3 | ＋表情 | 8 | 4 | 8 | 13 | 同上 |
+![変換前と変換後の正面比較](/images/vrchat-to-vrm-vcc/14-compare-front.png)
 
-この記事では、VRM0.x形式で書き出しています。理由は[後述](#vrm0x-で書き出す理由)します。
+輪郭や服の形は同じです。表情の切り替えと髪・耳の揺れも、VRMになってから動きました。色は同じには移りませんでした。影になる面が赤みを帯び、髪も元より明るい灰色に見えます。怒りの表情だけは、元のアバターに対応するアニメーションがないので設定していません。確かめた内容は「7. 書き出したVRMを確かめる」に表でまとめています。
 
-## 注意
+## 先に確認しておくこと
 
-- 使ったのは、配布されている『Nutachisan』のunitypackageです。配布物にはVRMファイルも同梱されていましたが、**今回は参照せず、VRChat向けのunitypackageから自分で変換しました。**
-- アバターの利用規約はそれぞれ違います。VRMへの変換や、変換物の配布・アップロードを認めているかは、必ず自分で確認してください。この記事で作った`.vrm`は配布しません。
-- 実機ビューア（VSeeFace、VRoid Hubなど）での確認は**していません**。確認したのはUnityの中で`.vrm`を読み込み直した結果までです。
+:::message alert
+アバターを変換してよいかは、配布元の利用規約で決まります。変換や改変を認めていないアバターもあります。この記事のNutachisanは、同梱のVRMが「再配布禁止」の設定でした。この記事では自分の環境で試しただけで、変換後のVRMは公開していません。皆さんが試すときも、規約を確認してから、変換後のファイルの扱いを決めてください。
+:::
 
-## 環境
+用語は次のとおりです。わからなくなったら、この表に戻ってください。
+
+| 用語 | 意味 |
+| --- | --- |
+| VRM | 人型3Dアバター用のファイル形式です。VRoid HubやVSeeFaceなど、さまざまなアプリで読み込めます。このツールが書き出すのはVRM 0.x系です |
+| VCC | VRChat Creator Companion。VRChat用のUnityプロジェクトを作り、必要な部品を追加するアプリです |
+| Unity | 3Dデータを編集するソフトです。VRChatのアバターはUnityで作ります |
+| プロジェクト | Unityの作業フォルダです。アバターや部品はここに入ります |
+| パッケージ | プロジェクトに追加できる部品です。VCCから追加します |
+| プレハブ | 配置できるように部品化したデータです。アバターはプレハブとして入っています |
+| Hierarchy / Project / Inspector / Console | Unityの画面の名前です。Hierarchyはシーンに置いたものの一覧、Projectはフォルダの中身、Inspectorは選んだものの設定、Consoleはログの表示欄です |
+
+## 1. 用意するもの
+
+- Windows PC。この記事はWindows 11で試しました
+- VCC。[VRChatの公式サイト](https://vrchat.com/home/download)からダウンロードします
+- Unity Hub と Unity 2022.3.22f1。VRChatのアバターは2022年版のUnityで作るためです
+- 変換したいアバターの .unitypackage ファイル。ZIPで配布されている場合は解凍して取り出します
+
+私が使ったバージョンは次のとおりです。2026年12月3日に確認しました。
 
 | 項目 | バージョン |
 | --- | --- |
+| VCC | 2.4.5 |
 | Unity | 2022.3.22f1 |
-| VRChat SDK（Avatars） | 3.10.4 |
-| NDMF | 1.14.8 |
-| Modular Avatar | 1.17.1 |
-| lilToon | 2.3.4 |
-| UniVRM | 0.131.4 |
+| VRChat SDK | 3.10.6 |
+| VRM Converter for VRChat | 41.5.2 |
+| VRM（UniVRM） | 0.128.1 |
+| lilToon | 2.4.1 |
 
-![元のアバター](/images/vrchat-to-vrm/01-original.png)
+## 2. VCCに配布元を追加する
 
-## 手順1: プロジェクトを作る
+VCCに部品を追加するには、部品の配布元（リポジトリ）のURLを登録します。登録は一度だけです。
 
-VCCのAvatarテンプレートからプロジェクトを作り、次のパッケージを入れます。
-
-- Modular Avatar（NDMFも一緒に入ります）
-- lilToon
-
-今回は自動化のために、VCCのパッケージキャッシュから同じ構成を手で組みました。**VCCでテンプレートから作った場合と、中身は同じです。** 手で組む必要はありません。
-
-## 手順2: unitypackageを取り込む
-
-アバターのunitypackageを取り込みます。中を見ると、`Assets/lilToon/Shader/`にシェーダーが2つ同梱されていました。
-
-lilToonをパッケージで入れている場合、これが重複します。インポートのダイアログで、`lilToon`のチェックは外しておくのが無難です。
-
-今回はダイアログを出さずに取り込みました。同じGUIDのシェーダーがすでにあったためか、`Assets/lilToon`は作られず、そのまま使えました。
-
-取り込んだあと、アバターのPrefabをシーンに置いてHierarchyを開きます。頭の下に`bangs_front`、`hair_side_L`、`mimi_L`などのボーンがあり、しっぽ`tail`はHipsの下にあります。後で揺れものにするのはこれらです。
-
-![Hierarchy](/images/vrchat-to-vrm/04-hierarchy.png)
-
-構成は次のとおりでした。
-
-- SkinnedMeshRendererが9個。そのうち`Frypan`（フライパン）は**最初から非アクティブ**です。
-- マテリアルは5つ。シェーダーは全部`lilToon`のアウトライン付き（`Hidden/lilToonOutline`）です。
-- PhysBoneは8個（`bangs_front`、`bangs_R`、`Cap.001`、`hair_side_L`、`hair_side_R`、`mimi_L`、`mimi_R`、`tail`）。コライダーはありません。
-- 表情は顔メッシュ`Body`のブレンドシェイプ56個です。あいうえお、まばたき、MMD系の表情が入っています。
-
-![PhysBoneの設定](/images/vrchat-to-vrm/05-physbone.png)
-
-## 手順3: UniVRMを入れる
-
-Package Managerの左上の＋から「Add package from git URL」を選び、次の2つを順に入れます。
+1. VCCの左下にある「Settings」を開き、「Packages」タブを選びます
+2. 右上の「Add Repository」を押します
+3. URL欄に次のURLを貼り付けて、「Add」を押します
 
 ```
-https://github.com/vrm-c/UniVRM.git?path=/Packages/UniGLTF#v0.131.4
-https://github.com/vrm-c/UniVRM.git?path=/Packages/VRM#v0.131.4
+https://esperecyan.github.io/VRMConverterForVRChat/registry.json
 ```
 
-**ハマった点:** 以前の記事では`path=/Assets/VRM10`でしたが、0.131.4では`/Packages/...`に変わっています。パスを間違えると見つからないエラーになります。
+![Settingsの「Packages」タブ](/images/vrchat-to-vrm-vcc/01-vcc-settings-packages.png)
 
-2つとも同じバージョンで揃えてください。`VRM`は`UniGLTF`の同じバージョンを要求します。
+![URLを貼り付けたところ](/images/vrchat-to-vrm-vcc/02-vcc-add-repository-url.png)
 
-![Package Manager](/images/vrchat-to-vrm/06-package-manager.png)
+確認画面が出ます。名前は「VRM Converter for VRChat Packages」です。含まれるパッケージとして、「VRM Converter for VRChat」「VRM」「UniVRMExtensions」などが並びます。下には、第三者のパッケージは自己責任で使うようにという趣旨の英語の注意書きがあります。内容を読んで納得したら、「I Understand, Add Repository」を押します。
 
-## VRM0.x で書き出す理由
+![追加の確認画面](/images/vrchat-to-vrm-vcc/03-vcc-add-repository-confirm.png)
 
-UniVRM 0.131.4には、VRM1.0用（`VRM10`）と0.x用（`VRM`）の2種類があります。前編ではVRM1.0にしましたが、今回は**VRM0.x**で書き出しています。
+もう一つ、lilToon（アバターの見た目を作るシェーダー）の配布元も同じ手順で登録します。Nutachisanのマテリアルがこのシェーダーで作られているためで、入れておかないと元のアバターの見た目を再現できません。すでに登録してあれば飛ばして構いません。
 
-- VRoid Hub、VSeeFaceなど、手元でよく使うアプリがまだ0.x前提の場面が多いためです。
-- lilToon標準の「Convert to MToon」が作るのは、VRM0.x用のMToon（`VRM/MToon`）です。
-
-1.0にしたい場合は、前編の「Migrate To Vrm 1」で後から変換できます。
-
-## 手順4: 何もせずにExportしてみる（s0）
-
-まずは「素のまま」書き出します。アバターのルートを選び、メニューの`VRM0 > Export VRM 0.x...`を開きます。
-
-![Exportウィザード](/images/vrchat-to-vrm/03-export-wizard.png)
-
-開いた時点で、次の警告が出ます。
-
-- `cloth (UnityEngine.Material): unknown shader: H...`（lilToonのシェーダーは知らない、と言われています）
-- `Require Title.` `Require Version.` `Require Author.`（Metaの必須項目が空です）
-
-**ここで引っかかったのが、1つ目の落とし穴です。** MetaのTitle、Version、Authorを入れないとExportボタンは押せません。入れて書き出し、`.vrm`をUnityに読み込み直した結果が次の画像です。左が元、中と右が書き出した`.vrm`です。
-
-![何もしないで書き出した結果](/images/vrchat-to-vrm/02-naive-export.png)
-
-**色が全部抜けて灰色になりました。** 書き出した`.vrm`の中身を見ると、次の状態でした。
-
-- メッシュが9個。非アクティブだった`Frypan`まで入っています。
-- マテリアルが5つ全部`VRM_USE_GLTFSHADER`（glTF標準のシェーダー）になっています。
-- SpringBoneグループが0、表情クリップが0です。
-
-灰色になる原因までは切り分けていません。いずれにしても、lilToonのマテリアルはそのままでは持ち越せません。
-
-## 手順5: Bakeして、余計なものを落とす（s1の前半）
-
-VRMに要らないものを先に落とします。
-
-1. **NDMFのManual Bake。** Modular Avatarが付いたアバターでは必須です。今回のアバターにはModular Avatarのコンポーネントが付いていませんが、同じ手順を通しておくと他のアバターでも使い回せます。GUIならアバターを右クリックして`NDM Framework > Manual bake avatar`です。
-2. **VRChat用コンポーネントの除去。** `VRCAvatarDescriptor`、`PipelineManager`、`VRCPhysBone`などです。PhysBoneは次の手順で変換するので、**変換してから**消します。
-3. **非アクティブなオブジェクトと、無効なレンダラーの除去。** `Frypan`がこれにあたります。glTFのノードにはActive/Inactiveの情報がないので、消さずに残すと、メッシュとしてそのまま出力に入ります。
-
-スクリプトからManual Bakeを呼ぶには、`AvatarProcessor.ManualProcessAvatar`をリフレクションで呼びます。
-
-```csharp
-var t = Type.GetType("nadena.dev.ndmf.AvatarProcessor, nadena.dev.ndmf");
-MethodInfo method = null;
-foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.Static))
-{
-    if (m.Name != "ManualProcessAvatar") continue;
-    var ps = m.GetParameters();
-    if (ps.Length >= 1 && ps[0].ParameterType == typeof(GameObject)) { method = m; break; }
-}
-var args = method.GetParameters().Length == 1
-    ? new object[] { src } : new object[] { src, null };
-var baked = (GameObject)method.Invoke(null, args);   // 複製されたBake済みアバター
+```
+https://lilxyzw.github.io/vpm-repos/vpm.json
 ```
 
-**ハマった点:**
+## 3. 新しいプロジェクトを作る
 
-- Bake前に`PrefabUtility.UnpackPrefabInstance`でPrefabを展開しておきます。
-- Bakeすると`Assets/ZZZ_GeneratedAssets`に一時アセットが出ます。書き出しが終わったら消します。
-- 元のアバターは触りません。必ず**複製に対して**作業します。
+1. VCCの「Projects」を開き、新規プロジェクトの作成画面に進みます
+2. テンプレートは「Unity 2022 Avatar Project」を選びます
+3. 「Project Name」に好きな名前を付けます。私は `nutachisan-vrm` にしました
+4. 保存先を確認して、「Create Project」を押します
 
-## 手順6: lilToonをMToonに変換する（s1の後半）
+![テンプレートとプロジェクト名の入力](/images/vrchat-to-vrm-vcc/04-vcc-new-project.png)
 
-lilToonのマテリアルを`VRM/MToon`にします。
+作成の途中で、VCCが「到達できないリポジトリがある」という趣旨のメッセージを出すことがあります。私の環境ではVCCに登録済みの別のリポジトリが原因でしたが、プロジェクトの作成は最後まで進みました。
 
-lilToonには、マテリアルのInspectorに「MToon(VRM)に変換」（英語UIではConvert to MToon (VRM)）というボタンがあります。UniVRMを入れてMToonシェーダー（`VRM/MToon`）が見つかると出てきます。ソースを読むと、これは**1マテリアルずつ保存先のファイルダイアログ（`SaveFilePanel`）が出る**作りでした。5個程度ならまだしも、衣装が多いアバターでは現実的ではありません。
+## 4. プロジェクトに部品を追加する
 
-そこで、同じ式を使って一括変換するスクリプトを書きました。やっていることは次のとおりです。
+作ったプロジェクトを選んで「Manage Project」を開き、「Manage Packages」の画面を出します。
 
-- メインテクスチャに、Main2nd/3rdやHSVGをベイクして焼き込みます。
-- 影の色とテクスチャ、リムライト、アウトラインの幅と色をMToonの項目に写します。
-- ベイクしたテクスチャは、プロジェクトの作業フォルダにPNGで出します。
+1. 検索欄に `VRM` と入力します
+2. 「VRM Converter for VRChat」の右端にある「＋」を押します
+3. 追加が終わると、VRM Converter for VRChat 41.5.2、VRM 0.128.1、UniGLTF 0.128.1、UniVRMExtensions 10.4.0の4つが入った状態になります。このうち3つは、変換ツールが必要とする部品で、一緒に入りました
 
-今回のアバターは、変換後の見た目が元にかなり近くなりました。左が元（lilToon）、右が`.vrm`を読み込み直した結果（MToon）です。
+![VRM関連の4つが入った状態](/images/vrchat-to-vrm-vcc/05-vcc-manage-packages-vrm.png)
 
-![元とVRMの比較](/images/vrchat-to-vrm/07-orig-vs-vrm.png)
+続けて、検索欄に `lilToon` と入力し、同じように「＋」で追加します。
 
-違いは、**縁取りが少し白っぽく出る**ことです。MToonのアウトラインとリムの計算が、lilToonと完全には一致しないためです。
+![lilToonを追加したところ](/images/vrchat-to-vrm-vcc/06-vcc-liltoon.png)
 
-### 別のアバターで遭遇した罠
+## 5. Unityでアバターを配置する
 
-今回のアバターでは出ませんでしたが、別のアバターで実際にハマった点を残しておきます。
+### Unityを開く
 
-- **MToonは、法線マップにもメインテクスチャのタイリングを使います。** lilToonで法線とメインのタイリングが違う素材は、服が「ガラス状に透ける」ように見えます。そういう素材は法線を使わないようにしました。
-- **MToonは、アウトラインの幅を頂点カラーで変えられません。** lilToonの`_OutlineVertexR2Width`を使っている素材は、頂点カラーの平均を幅に掛けて近似しないと、メガネなどの細いパーツが黒く太ります。
-- **MToonは追加ライトを足し合わせます。** 比較用のプレビューは、ライトを1本にしないと元より10%くらい明るく見えます。
-- **lilToonのFakeShadow（乗算で重ねる影）は、MToonでは表現できません。** 不透明な黒い板になるので、そのサブメッシュは落としました。
+VCCの「Open Project」を押すと、Unityが起動します。初回はプロジェクトの読み込みに数分かかりました。止まったように見えても、そのまま待ちます。
 
-## 手順7: PhysBoneをSpringBoneに変換する（s2）
+ウィンドウの呼び方は、冒頭の用語表を参照してください。右下のConsoleには、UniVRMに関する黄色い警告が出ましたが、以降の作業に影響はありませんでした。
 
-VRChatの揺れものはPhysBone、VRMの揺れものはVRMSpringBoneです。仕組みが違うので、**パラメーターは「そのまま」ではなく写像する**必要があります。
+![Unityが開いた直後](/images/vrchat-to-vrm-vcc/07-unity-first-open.png)
 
-今回の8本を変換した結果が次のとおりです。
+### アバターを取り込む
 
-| PhysBone（元） | VRMSpringBone（変換後） |
-| --- | --- |
-| Pull 0.5 / Spring 0.2 / Stiffness 0.2（`hair_side_L`など） | stiffness 2.4 / drag 0.71 |
-| Pull 1 / Spring 0 / Stiffness 0.2（`Cap.001`） | stiffness 4 / drag 0.83 |
-| Pull 0.2 / Spring 0.2 / Stiffness 0.2（`mimi_R`） | stiffness 1.2 / drag 0.71 |
+1. メニューの「Assets」→「Import Package」→「Custom Package...」を選び、アバターの .unitypackage を指定します
+2. 取り込み内容の一覧が出るので、「All」を押してすべて選んでから「Import」を押します
 
-今回の写像は、次の式です（係数は試行錯誤で決めた経験則です）。
+![取り込み内容の一覧](/images/vrchat-to-vrm-vcc/08-import-package.png)
 
-- `stiffness = 4 × Pull + 2 × Stiffness`（0.1〜4に収める）
-- `drag = 0.8 − 0.6 × Spring + 0.15 × Stiffness`（0.2〜0.95に収める）
-- `gravity`は、連鎖の段数で上限をかけます。
+### アバターをシーンに置く
 
-**ハマった点:**
+1. Projectウィンドウで、取り込んだアバターのプレハブを探します。Nutachisanでは `Assets/Nutachisan/Prefab/Nutachisan.prefab` です
+2. そのプレハブをHierarchyにドラッグ＆ドロップします
+3. Hierarchyに置いたアバターを選び、Inspectorに「Animator」と「VRC Avatar Descriptor」の2つがあることを確かめます
 
-- **角度制限（`Limit Type: Angle` / `Polar`）はVRM0.xに存在しません。** 変換時に落ちます。ログにも`not representable in VRM0: dropped`と出ます。
-- **PhysBoneのコライダーは、VRMでは球だけです。** 今回のアバターはコライダー0件だったので影響はありませんでしたが、カプセルは球の列に、Plane型は捨てることになります。
-- **`Immobile Type: World`は、SpringBoneの`center`に写します。** 今回の髪は`Immobile 0.7〜0.8`なので、`center`をアバターのルートにしました。
+この2つは、次の変換ツールが必要とするものです。VRChatアバターとして作られていれば、最初から付いています。
 
-### 揺れは本当に動くのか
+![Hierarchy、Inspector、Sceneの表示](/images/vrchat-to-vrm-vcc/09-avatar-in-scene.png)
 
-変換したら、必ず動かして確かめます。Playモードで、頭を左右に振って止める動きをさせ、髪と耳の先端が**頭の座標系でどれだけ動いたか**を測りました。
+## 6. VRMとして書き出す
 
-| ボーン（先端） | s1（SpringBoneなし） | s3（あり） |
+1. Hierarchyでアバターを選んだまま、メニューの「VRM0」→「Export VRM file from VRChat avatar」を選びます
+2. 「VRM Settings | VRM Converter for VRChat 41.5.2」というウィンドウが開きます。初期状態は小さく、赤い「必須項目」の警告が出ています。ウィンドウの端をドラッグして広げます
+
+![開いた直後の変換ウィンドウ](/images/vrchat-to-vrm-vcc/10-wizard-initial.png)
+
+3. 項目を埋めます。Nutachisanで入れた値は次のとおりです
+
+| 項目 | 入れた値 | 補足 |
 | --- | --- | --- |
-| `bangs_front.002` | 0.00cm | 1.47cm |
-| `hair_side_L.002` | 0.00cm | 1.63cm |
-| `hair_side_R.003` | 0.00cm | 3.22cm |
-| `mimi_L.001` | 0.00cm | 1.58cm |
-| `mimi_R.001` | 0.00cm | 2.66cm |
+| Happy | ntc_笑顔 | 表情のアニメーションをプルダウンから選びます |
+| Angry | 空欄のまま | 元のアバターに怒りのアニメーションがありませんでした |
+| Sad | ntc_悲しみ | |
+| Relaxed | ntc_和み | |
+| Surprised | ntc_驚き | |
+| Blink | blink | まばたきです。最初から自動で入っていました |
+| Title | Nutachisan | 必須です |
+| Version | v1.0 | 必須です |
+| Author | inotu | 必須です |
+| 許諾範囲 | 初期値のまま | 最も厳しい設定が初期値です。「再配布禁止」などになっています |
 
-SpringBoneなしでは、先端は頭に固定されたまま0.00cmです。ありでは、最大3.22cm動きました。
+表情の欄は、日本語の名前が付いたアニメーションを自動では選んでくれませんでした。最初はすべて「-」だったので、手でプルダウンから選びます。
 
-![頭を振った瞬間](/images/vrchat-to-vrm/09-sway-headshake.png)
+許諾範囲は、本来は配布元の規約に合わせて自分で決める項目です。今回は変換後のVRMを公開しないので、初期値のままにしました。
 
-上の画像は、左2枚がSpringBoneなし、右2枚がありです。それぞれ、左が頭を振っている途中（0.30秒）、右が止まった直後（0.52秒）です。見た目の差は小さいので、数値のほうで確認しています。
+![入力が終わった状態](/images/vrchat-to-vrm-vcc/11-wizard-filled.png)
 
-**もう1つのハマりどころ:** 最初は「アバターを前に走らせて急に止める」動きで確認しようとしましたが、**髪はまったく揺れませんでした。** 上の`center`をアバターのルートにしているため、ルート全体の移動は打ち消されるからです。壊れているのではなく、設計どおりです。揺れを確かめたいときは、頭など**centerの内側にあるボーン**を動かします。
+4. 右下の「Export VRM file」を押します。保存先を聞かれるので、プロジェクトの「Assets」の中にフォルダを作って保存します。今回は `Assets/VrmOut` にしました。Assetsの中に保存すると、UniVRMが自動で取り込み、Unityの中で使えるプレハブも作ってくれます
 
-なお、`ahoge`と`ponytail`にはPhysBoneが付いていないので、VRMでも揺れません。
+:::message alert
+私の検証では、最後の保存ダイアログだけは自動操作できませんでした。そこで、上の表と同じ値を入力した状態から、ツール内部の変換処理を直接呼んで書き出しています。「Export VRM file」を押したときと同じ処理を呼びましたが、保存ダイアログからの操作そのものは試していません。
+:::
 
-## 手順8: 表情（BlendShapeClip）を作る（s3）
+## 7. 書き出したVRMを確かめる
 
-VRChatの表情は、Animatorのアニメーションで作っています。VRMには、ブレンドシェイプを束ねた**BlendShapeClip**で持っていきます。
+Projectウィンドウの `Assets/VrmOut` に、次のものができました。`Nutachisan`（青い立方体のアイコン）がプレハブ、白いアイコンのほうがVRMファイルです。`Nutachisan.Meshes` や `Nutachisan.Materials` などのフォルダには、VRMから取り出されたメッシュやマテリアルが入っています。ファイルの場所は、Projectウィンドウで右クリックして「Show in Explorer」を選ぶとエクスプローラーで開けます。
 
-顔のメッシュ`Body`には、すでに表情用のブレンドシェイプが入っています。名前で直接対応を付けました。
+![VrmOutの中身](/images/vrchat-to-vrm-vcc/12-project-vrmout.png)
 
-| VRMのプリセット | 使ったブレンドシェイプ |
+プレハブをHierarchyに置いて選ぶと、Inspectorの「VRM Meta」に、変換ウィンドウで入力したTitle、Version、Authorが入っています。
+
+![VRM Metaの表示](/images/vrchat-to-vrm-vcc/13-vrm-meta-inspector.png)
+
+ファイルの中身は、次のように確かめました。
+
+| 項目 | 結果 |
 | --- | --- |
-| Blink | `blink` |
-| A / I / U / E / O | `あ` `い` `う` `え` `お` |
-| Joy | `eye_にこやか` ＋ `eyebrows_喜び` ＋ `mouth_口角上げ` |
-| Angry | `eyebrows_怒り` ＋ `eye_下瞼上げ` |
-| Sorrow | `eyebrows_哀れみ` ＋ `eye_和み` |
-| Fun | `eyebrows_楽しい` ＋ `mouth_口角上げ` |
-| LookUp / LookDown | `Looking Up` / `Loking Down` |
+| ファイル | 4.29 MB。形式はVRM 0.x、書き出しに使われたのはUniVRM 0.128.1 |
+| 骨格 | ヒューマノイドの骨が49本 |
+| マテリアル | 4つともVRM/MToonに変換 |
+| 表情 | 喜（Joy）、哀（Sorrow）、楽（Fun）、驚き（Surprised）、まばたき（Blink）、口の「あ」の形が、見た目に出ることを確認。口の形はあ・い・う・え・おの5つが設定済み。怒り（Angry）は空 |
+| 揺れもの | 揺れの設定が5グループ、当たり判定が2グループ。頭を左右に振ったとき、前髪と耳の先が頭に対して3.2〜3.8 cm動いた |
+| 形式の検査 | glTF Validatorでエラー0件 |
 
-（`Loking Down`はアバター側のスペルミスですが、名前で引いているのでそのまま合わせました。）
+後ろ姿も変換前と並べました。変換後は、赤みを帯びた部分と元の色に近い部分の境目がはっきり出ています。
 
-```csharp
-void Add(BlendShapePreset preset, string name, params string[] shapes)
-{
-    var clip = ScriptableObject.CreateInstance<BlendShapeClip>();
-    clip.name = name; clip.BlendShapeName = name; clip.Preset = preset;
-    clip.Values = shapes
-        .Select(s => new BlendShapeBinding { RelativePath = path, Index = index[s], Weight = 100f })
-        .ToArray();
-    avatar.Clips.Add(clip);
-}
-Add(BlendShapePreset.Blink, "Blink", "blink");
-Add(BlendShapePreset.A, "A", "あ");
-Add(BlendShapePreset.Joy, "Joy", "eye_にこやか", "eyebrows_喜び", "mouth_口角上げ");
-```
+![後ろ姿の比較](/images/vrchat-to-vrm-vcc/15-compare-back.png)
 
-書き出した`.vrm`には、上の表の13個のクリップが入りました（ニュートラルを含みます）。読み込み直すと、中身が空のLookLeft/Right、Blink_L/Rが足されて17個に見えます。クリップごとに顔を撮った結果が次の画像です。左上から、Neutral、Blink、A、Joy、Angry、Sorrow、Fun です。
+表情は、Unityの再生モードで1つずつ入れて撮影しました。怒り（Angry）が通常の顔のままなのは、変換ウィンドウで空欄にしたためです。
 
-![表情の確認](/images/vrchat-to-vrm/08-expressions.png)
+![表情の確認](/images/vrchat-to-vrm-vcc/16-expressions.png)
 
-Blink、A、Joy（目を閉じる）、Sorrow（目を閉じる）ははっきり変わりました。AngryとFunは変化が小さめです。Angryは怒り眉と下瞼上げだけなので、ここは割り当てを調整する余地があります。
+VRM 0.xの標準の表情には「驚き」の枠がないため、Surprisedは独自の表情として入ります。標準の表情しか使えないアプリでは、この表情が出ないかもしれません。
 
-**ハマった点（確認用のスクリプト側の話）:** Unityの編集モードでは、`SetBlendShapeWeight`で値を変えても**描画に反映されない**ことがありました。SkinnedMeshRendererを一度`enabled = false`にして`true`に戻すと更新されます。ブレンドシェイプのデータが壊れているわけではなく（頂点の差分は元と同じでした）、**確認の方法の問題**でした。ここで「表情が効いていない」と早合点して、書き出し側を疑う所でした。
+揺れものは、再生モードで頭を左右に振って確かめました。左端のコマでは頭が横を向いています。残りの3コマは頭を正面に戻したあとで、耳の先の位置が少しずつ変わっています。
 
-## 手順9: Metaを入れて書き出す
+![頭を振ったときの髪と耳の動き](/images/vrchat-to-vrm-vcc/17-sway.png)
 
-最後にMetaと書き出し設定を入れます。
+## 8. つまずきやすいところ
 
-```csharp
-var meta = ScriptableObject.CreateInstance<VRMMetaObject>();
-meta.Title = "Nutachisan (VRM trial)";
-meta.Version = "1.0";
-meta.Author = "trial";
-meta.AllowedUser = AllowedUser.OnlyAuthor;                // 本人のみ
-meta.ViolentUssage = UssageLicense.Disallow;
-meta.SexualUssage = UssageLicense.Disallow;
-meta.CommercialUssage = UssageLicense.Disallow;
-meta.LicenseType = LicenseType.Redistribution_Prohibited;
+| 症状 | 原因と対処 |
+| --- | --- |
+| 変換ウィンドウに赤い「必須項目」の警告が出る | Title、Version、Authorが空です。3つとも入力すると消えます |
+| 変換ウィンドウが小さくて項目が見えない | 初期サイズが小さいだけです。ウィンドウの端をドラッグして広げます |
+| 表情の欄がすべて「-」になっている | 日本語名のアニメーションは自動で選ばれません。プルダウンから選びます。似た名前や同じ名前が並ぶことがあるので、選んだあとに枠の表示が目的の名前になっているか見ます |
+| 保存したVRMがUnityに出てこない | 保存先がAssetsの外です。Assetsの中に保存すると、UniVRMが自動で取り込みます |
+| メニューに「VRM0」が出ない | Manage Packagesに4つの部品（VRM Converter for VRChat、VRM、UniGLTF、UniVRMExtensions）が入っているか、Consoleに赤いエラーが出ていないかを確認します |
+| Consoleに黄色い警告や、`[lilToon]Run migration`、「4 vertices no weight」といったログが出る | 今回は、どれも変換の結果に影響しませんでした |
+| 最初のUnity起動がとても長い | 初回は数分かかります。フリーズではないので待ちます |
+| 変換後の色が元と違う | 次の「確認できていないこと」で書きます |
 
-var settings = ScriptableObject.CreateInstance<VRMExportSettings>();
-settings.PoseFreeze = true;                               // T-ポーズ化
-settings.FreezeMeshUseCurrentBlendShapeWeight = true;     // 現在のブレンドシェイプ値を頂点に焼く
-settings.UseSparseAccessor = true;                        // ブレンドシェイプの容量を減らす
-var bytes = VRMEditorExporter.Export(baked, meta, settings);
-```
+## 9. 確認できていないこと
 
-**ハマった点:**
+- VRMを読み込めるアプリ（VRoid Hub、VSeeFaceなど）では確認していません。確認はUnityの再生モードだけです。公開や配信に使う前に、使うアプリで読み込んで確かめてください
+- 色が変わる原因は調べていません。影になる面が赤みを帯びる傾向が見えただけです。lilToonとMToonは別のシェーダーなので、変換で近い見た目に置き換えていると考えています。色を合わせたいときは、VRM側のマテリアルを調整することになりそうですが、今回は調整していません
+- 揺れものの動きは、変換前のアバターと比べていません。確かめたのは、動くということまでです
+- 「6. VRMとして書き出す」の保存ダイアログは、前述のとおり通っていません
+- このツールが書き出すのはVRM 0.x系です。VRM 1.0は試していません
+- 変換したのはNutachisan 1体だけです。ほかのアバターでは、表情の名前や揺れものの数が変わります
 
-- **Metaの権限は、配布元の規約に合わせます。** 迷ったら、本人のみ・再配布不可にしておきます。
-- 作業用のコピー（Bake済みの複製）は、書き出したら**必ず破棄**します。残すと、読み込み直した`.vrm`と同じ位置に重なって描画され、確認にならなくなります。
-- `.vrm`をAssetsに入れると、UniVRMが同じ場所に**`.prefab`を自動で作ります。** 読み込み直してレンダリングするときは、`.vrm`ではなくこの`.prefab`を読みます。インポート直後は`.prefab`がまだ無いことがあるので、少し待ってからもう一度読みます。
+## おわりに
 
-書き出した`.vrm`のサイズは約4.9MBでした（s0は約5.2MB）。
+VCCに配布元を2つ登録して、プロジェクトに部品を追加し、メニューから1回書き出すだけで、VRChat用アバターがVRMになりました。色の違いと、使うアプリでの動作確認は残っています。まずは手元のアバターで試し、読み込めるアプリで見た目を確かめてください。
 
-## ハマりどころまとめ
+## 参考リンク
 
-| # | 症状 | 原因 | 対処 |
-| --- | --- | --- | --- |
-| 1 | 書き出すと灰色になる | lilToonをUniVRMが知らない | MToonに変換する |
-| 2 | Exportボタンが押せない | Meta（Title/Version/Author）が空 | 入力する |
-| 3 | 非アクティブだった物まで出力に入る | VRMにはActive/Inactiveの情報がない | 事前に削除する |
-| 4 | 揺れものが0件 | PhysBoneはVRMに持ち越されない | SpringBoneに変換する |
-| 5 | 表情が0件 | Animatorの表情はVRMに持ち越されない | BlendShapeClipを作る |
-| 6 | Convert to MToonが面倒 | 1マテリアルごとに保存ダイアログが出る | 一括変換スクリプトにする |
-| 7 | 走らせても髪が揺れない | `center`をルートにしている（正常） | 頭など内側のボーンを動かす |
-| 8 | UniVRMのgit URLが見つからない | 0.131.4から`/Packages/...`に変わった | パスを直す |
-| 9 | 編集モードで表情が反映されない | 描画が更新されない（データは壊れていない） | レンダラーをオフ/オンする |
-| 10 | 読み込み直しが二重に写る | 作業コピーが残っている | 書き出し後に破棄する |
-
-## まだやっていないこと
-
-- VSeeFace、VRoid Hubなど、**実機のアプリでの確認。** Unityの中で読み込み直しただけです。
-- **glTF Validatorの実行。** 別のアバターでは、VRoid Hubで次の警告が出ました（アップロード自体は通りました）。
-  - UVを持たないメッシュにテクスチャが付いている（`MESH_PRIMITIVE_TOO_FEW_TEXCOORDS`）
-  - Skinのskeletonが関節の祖先になっていない（`SKIN_SKELETON_INVALID`）
-  
-  今回の`.vrm`は、JSONを自作のスクリプトで調べた限り、UVなしのプリミティブは0件、skeletonが不正なSkinも0件でした。ただし、Validatorそのものは回していません。
-- FirstPerson、LookAt、MatCapの扱い。
-- SpringBoneのコライダー。今回のアバターには無いので何も作っていません。髪が肩を貫通するアバターでは、手でコライダーを足す必要があります。
-- VRChat用VRM Converterとの、今回の環境での比較。前編のメッシュのズレが今も起きるかは、再確認していません。
-
-## まとめ
-
-- VRChatアバターを、UniVRMのExportボタンだけでVRMにするのは難しいです。**マテリアル、揺れもの、表情の3つは、自分で持っていく**必要があります。
-- 1つずつ段階を上げて、そのつど`.vrm`を読み込み直して確かめると、どこで何が失われたかが分かります。
-- 数値で確かめられる所（メッシュ数、クリップ数、先端の移動量）は、数値で残しておくと、後から迷いません。
-
-## 参考文献
-
-- [UniVRMのインストール](https://vrm.dev/univrm1/install/)
-- [VRM0.x のドキュメント](https://vrm.dev/vrm/vrm_about/)
-- [lilToon](https://github.com/lilxyzw/lilToon)
-- [NDMF / Modular Avatar](https://modular-avatar.nadena.dev/ja)
+- [VRM Converter for VRChat（GitHub）](https://github.com/esperecyan/VRMConverterForVRChat)
+- [VRM Converter for VRChat（BOOTH）](https://booth.pm/ja/items/1025226)
+- [UniVRM（GitHub）](https://github.com/vrm-c/UniVRM)
+- [lilToon（GitHub）](https://github.com/lilxyzw/lilToon)
+- [VRM公式サイト](https://vrm.dev/)
+- [glTF Validator（GitHub）](https://github.com/KhronosGroup/glTF-Validator)
+- [VRChat Creator Companion のダウンロード](https://vrchat.com/home/download)
